@@ -26,7 +26,7 @@ The site will be at **https://axelkalbach.github.io/Christmas-List/**.
 
 ### 3. Everyone sets a password
 Send the link to the family. Each person taps their name → **"First time here? Set your password"**.
-Their items from the 2026 Google Doc are added to their list automatically.
+Everyone's items from the 2026 Google Doc are filled in automatically the first time anyone signs in.
 
 ### 4. Lock it down (important)
 Once all four of you have set a password, go to **Authentication → Settings → User actions** and **uncheck "Enable create (sign-up)"**.
