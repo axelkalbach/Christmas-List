@@ -1,7 +1,8 @@
 rules_version = '2';
 
 // Kalbach wish list.
-//   items:  everyone's wish list items. Everyone can read; only the owner can change.
+//   items:  everyone's wish list items. Everyone can read and add; only the owner can edit/remove.
+//   meta:   one-time markers so each starting list is only filled in once.
 //   claims: who is getting what for whom. NEVER readable by the recipient.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -25,10 +26,17 @@ service cloud.firestore {
 
     match /items/{itemId} {
       allow read: if family();
-      allow create: if family() && request.resource.data.owner == me() && validItem(request.resource.data);
+      allow create: if family() && request.resource.data.owner in names() && validItem(request.resource.data);
       allow update: if family() && resource.data.owner == me()
                     && request.resource.data.owner == me() && validItem(request.resource.data);
       allow delete: if family() && resource.data.owner == me();
+    }
+
+    match /meta/{docId} {
+      allow read: if family();
+      allow create: if family()
+        && docId in ['seeded-mark', 'seeded-calla', 'seeded-axel', 'seeded-jade']
+        && request.resource.data.keys().hasOnly(['seededAt']);
     }
 
     function validClaim(d) {

@@ -15,6 +15,7 @@ import {
   doc,
   query,
   where,
+  getDoc,
   getDocs,
   onSnapshot,
   addDoc,
@@ -78,6 +79,7 @@ onAuthStateChanged(auth, (user) => {
   state.tab = state.tab && byId[state.tab] ? state.tab : id;
   subscribe();
   render();
+  seedMissingLists();
 });
 
 function subscribe() {
@@ -423,21 +425,36 @@ async function run(fn) {
   }
 }
 
-async function seedIfEmpty(id) {
-  const existing = await getDocs(query(collection(db, "items"), where("owner", "==", id)));
-  if (!existing.empty || !SEED[id]?.length) return;
-  const batch = writeBatch(db);
-  SEED[id].forEach((it, i) => {
-    batch.set(doc(collection(db, "items")), {
-      owner: id,
-      title: it.title,
-      details: it.details || "",
-      links: it.links || [],
-      // Keep the original order: serverTimestamp would give them all the same time.
-      createdAt: new Date(Date.now() + i),
-    });
-  });
-  await batch.commit();
+// Fill in everyone's starting list (from family.js) the first time anyone signs
+// in. A meta/seeded-<id> marker makes this happen only once per person, so
+// lists aren't refilled if someone later removes everything.
+async function seedMissingLists() {
+  for (const p of FAMILY) {
+    try {
+      const marker = doc(db, "meta", `seeded-${p.id}`);
+      if ((await getDoc(marker)).exists()) continue;
+      const existing = await getDocs(query(collection(db, "items"), where("owner", "==", p.id)));
+      const batch = writeBatch(db);
+      // If the marker already exists (someone else got here first), the rules
+      // reject this whole batch, so nothing is added twice.
+      batch.set(marker, { seededAt: serverTimestamp() });
+      if (existing.empty) {
+        (SEED[p.id] || []).forEach((it, i) => {
+          batch.set(doc(collection(db, "items")), {
+            owner: p.id,
+            title: it.title,
+            details: it.details || "",
+            links: it.links || [],
+            // Keep the original order: serverTimestamp would give them all the same time.
+            createdAt: new Date(Date.now() + i),
+          });
+        });
+      }
+      await batch.commit();
+    } catch (e) {
+      console.warn(`Skipped filling in ${p.id}'s list:`, e.message);
+    }
+  }
 }
 
 $app.addEventListener("click", (e) => {
@@ -537,7 +554,6 @@ $app.addEventListener("submit", async (e) => {
     try {
       if (L.mode === "create") {
         await createUserWithEmailAndPassword(auth, emailFor(L.who), pw);
-        await seedIfEmpty(L.who);
       } else {
         await signInWithEmailAndPassword(auth, emailFor(L.who), pw);
       }
