@@ -1,0 +1,61 @@
+rules_version = '2';
+
+// Kalbach wish list.
+//   items:  everyone's wish list items. Everyone can read; only the owner can change.
+//   claims: who is getting what for whom. NEVER readable by the recipient.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function names() { return ['mark', 'calla', 'axel', 'jade']; }
+
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email.matches('^[a-z]+@kalbach[.]example[.]com$');
+    }
+
+    function me() { return request.auth.token.email.split('@')[0]; }
+
+    function family() { return signedIn() && me() in names(); }
+
+    function validItem(d) {
+      return d.keys().hasOnly(['owner', 'title', 'details', 'links', 'price', 'createdAt'])
+        && d.title is string && d.title.size() > 0 && d.title.size() <= 300;
+    }
+
+    match /items/{itemId} {
+      allow read: if family();
+      allow create: if family() && request.resource.data.owner == me() && validItem(request.resource.data);
+      allow update: if family() && resource.data.owner == me()
+                    && request.resource.data.owner == me() && validItem(request.resource.data);
+      allow delete: if family() && resource.data.owner == me();
+    }
+
+    function validClaim(d) {
+      return d.keys().hasOnly(['kind', 'itemId', 'recipient', 'claimedBy', 'status', 'title', 'note', 'price', 'updatedAt'])
+        && d.recipient in names()
+        && d.recipient != me()
+        && d.claimedBy == me()
+        && d.status in ['planning', 'bought', 'wrapped']
+        && d.kind in ['item', 'idea'];
+    }
+
+    // Claims on a list item use the item's id as the doc id, so only one person
+    // can claim each item. Extra gift ideas use random ids.
+    match /claims/{claimId} {
+      allow read: if family() && resource.data.recipient != me();
+
+      allow create: if family() && validClaim(request.resource.data)
+        && (request.resource.data.kind == 'idea'
+            || (request.resource.data.itemId == claimId
+                && get(/databases/$(database)/documents/items/$(claimId)).data.owner == request.resource.data.recipient));
+
+      allow update: if family() && resource.data.claimedBy == me()
+        && validClaim(request.resource.data)
+        && request.resource.data.recipient == resource.data.recipient
+        && request.resource.data.kind == resource.data.kind;
+
+      allow delete: if family() && resource.data.claimedBy == me();
+    }
+  }
+}
