@@ -30,7 +30,6 @@ import { FAMILY, EMAIL_DOMAIN, SEED } from "./family.js";
 
 const $app = document.getElementById("app");
 const byId = Object.fromEntries(FAMILY.map((p) => [p.id, p]));
-const STATUS = { planning: "Planning to get", bought: "Bought", wrapped: "Wrapped" };
 
 // ---------- State ----------
 const state = {
@@ -158,10 +157,6 @@ const linksToText = (links) => (links || []).map((l) => (l.label ? `${l.label} |
 
 const ts = (x) => x?.createdAt?.toMillis?.() ?? x?.updatedAt?.toMillis?.() ?? Number.MAX_SAFE_INTEGER;
 const itemsFor = (id) => Object.values(state.items).filter((i) => i.owner === id).sort((a, b) => ts(a) - ts(b));
-const parsePrice = (p) => {
-  const n = parseFloat(String(p || "").replace(/[^0-9.]/g, ""));
-  return Number.isFinite(n) ? n : 0;
-};
 
 function friendlyAuthError(e, who) {
   const name = byId[who]?.name || "That person";
@@ -255,7 +250,7 @@ function loginHtml() {
 function mainHtml() {
   const me = byId[state.me];
   const tabs = [state.me, ...FAMILY.map((p) => p.id).filter((id) => id !== state.me), "shopping"];
-  const mineCount = Object.values(state.claims).filter((c) => c.claimedBy === state.me).length;
+  const mineCount = liveClaims().filter((c) => c.claimedBy === state.me).length;
   return `
   <header><div class="inner">
     <h1>🎄 Kalbach Wish List</h1>
@@ -319,98 +314,55 @@ function myListHtml() {
     </form></div>`;
 }
 
-function claimControls(c) {
-  if (c.claimedBy !== state.me) {
-    return `<span class="tag ${c.status}">${STATUS[c.status]} by ${esc(byId[c.claimedBy]?.name)}</span>${
-      c.note ? ` <span class="details">“${esc(c.note)}”</span>` : ""
-    }`;
-  }
-  return `<span class="tag ${c.status}">You: ${STATUS[c.status]}</span>
-    <select data-action="status" data-id="${c.id}" aria-label="Status">
-      ${Object.entries(STATUS)
-        .map(([k, v]) => `<option value="${k}" ${c.status === k ? "selected" : ""}>${v}</option>`)
-        .join("")}
-    </select>
-    <input id="price-${c.id}" data-action="price" data-id="${c.id}" placeholder="$ price" value="${esc(c.price)}" data-fresh="1">
-    <input id="note-${c.id}" data-action="note" data-id="${c.id}" placeholder="note (only others see it)" value="${esc(c.note)}" data-fresh="1">
-    <button class="small" data-action="unclaim" data-id="${c.id}">Release</button>`;
-}
+// Claims on items that were later removed from a list are simply ignored.
+const liveClaims = () => Object.values(state.claims).filter((c) => state.items[c.id]);
 
 function personHtml(pid) {
   const p = byId[pid];
   const items = itemsFor(pid);
-  const ideas = Object.values(state.claims)
-    .filter((c) => c.kind === "idea" && c.recipient === pid)
-    .sort((a, b) => ts(a) - ts(b));
-  const orphans = Object.values(state.claims).filter((c) => c.kind === "item" && c.recipient === pid && !state.items[c.itemId]);
   return `
-    <div class="banner">🔒 ${esc(p.name)} can't see anything on this page except their own list items.</div>
+    <div class="banner">🔒 ${esc(p.name)} can't see who's getting what.</div>
     <h2>${p.emoji} ${esc(p.name)}'s list <span class="count">${items.length} items</span></h2>
     ${items.length ? "" : `<p class="empty">${esc(p.name)} hasn't added anything yet.</p>`}
     ${items
       .map((it) => {
         const c = state.claims[it.id];
-        const cls = c ? (c.claimedBy === state.me ? "claimed-mine" : "claimed-other") : "";
-        return `<div class="card ${cls}">
+        const mine = c && c.claimedBy === state.me;
+        return `<div class="card ${c ? (mine ? "claimed-mine" : "claimed-other") : ""}">
           <div class="title">${esc(it.title)}</div>
           ${it.details ? `<div class="details">${esc(it.details)}</div>` : ""}
           ${linksHtml(it.links)}
           <div class="row">${
-            c
-              ? claimControls(c)
-              : `<button class="small" data-action="claim" data-id="${it.id}" data-status="planning">🙋 I'll get this</button>
-                 <button class="small green" data-action="claim" data-id="${it.id}" data-status="bought">✅ Already bought it</button>`
+            !c
+              ? `<button class="small green" data-action="claim" data-id="${it.id}">🙋 I'll get this</button>`
+              : mine
+                ? `<span class="tag bought">✓ You're getting this</span>
+                   <button class="small" data-action="unclaim" data-id="${it.id}">Unclaim</button>`
+                : `<span class="tag">Claimed by ${esc(byId[c.claimedBy]?.name)}</span>`
           }</div>
         </div>`;
       })
-      .join("")}
-    ${
-      orphans.length
-        ? `<h2>Claimed items ${esc(p.name)} has since removed</h2>${orphans
-            .map(
-              (c) => `<div class="card ${c.claimedBy === state.me ? "claimed-mine" : "claimed-other"}">
-                <div class="title">${esc(c.title)}</div><div class="row">${claimControls(c)}</div></div>`,
-            )
-            .join("")}`
-        : ""
-    }
-    <h2>🎁 Other gift ideas for ${esc(p.name)} <span class="count">not on their list</span></h2>
-    ${ideas.length ? "" : `<p class="empty">None yet.</p>`}
-    ${ideas
-      .map(
-        (c) => `<div class="card ${c.claimedBy === state.me ? "claimed-mine" : "claimed-other"}">
-          <div class="title">${esc(c.title)}</div>
-          <div class="row">${claimControls(c)}</div></div>`,
-      )
-      .join("")}
-    <div class="add"><form data-form="add-idea" data-recipient="${pid}">
-      <label for="idea-${pid}">Getting ${esc(p.name)} something else? Add it so nobody doubles up.</label>
-      <input id="idea-${pid}" placeholder="e.g. Eagles beanie" maxlength="300">
-      <div class="actions"><button type="submit" class="primary">Add gift</button></div>
-    </form></div>`;
+      .join("")}`;
 }
 
 function shoppingHtml() {
-  const mine = Object.values(state.claims).filter((c) => c.claimedBy === state.me);
+  const mine = liveClaims().filter((c) => c.claimedBy === state.me);
   const others = FAMILY.filter((p) => p.id !== state.me);
-  const total = mine.reduce((s, c) => s + parsePrice(c.price), 0);
-  const left = mine.filter((c) => c.status === "planning").length;
   return `
-    <div class="banner">Everything you've said you're getting. ${left ? `<strong>${left}</strong> still to buy.` : mine.length ? "All bought! 🎉" : ""}</div>
+    <div class="banner">Everything you've claimed.</div>
     ${others
       .map((p) => {
-        const list = mine.filter((c) => c.recipient === p.id).sort((a, b) => ts(a) - ts(b));
+        const list = mine.filter((c) => c.recipient === p.id).sort((a, b) => ts(state.items[a.id]) - ts(state.items[b.id]));
         return `<h2>${p.emoji} For ${esc(p.name)} <span class="count">${list.length}</span></h2>
         ${list.length ? "" : `<p class="empty">Nothing yet. <button class="link" data-action="tab" data-tab="${p.id}">See ${esc(p.name)}'s list</button></p>`}
         ${list
-          .map((c) => {
-            const title = c.kind === "item" && state.items[c.itemId] ? state.items[c.itemId].title : c.title;
-            return `<div class="card claimed-mine"><div class="title">${esc(title)}</div><div class="row">${claimControls(c)}</div></div>`;
-          })
+          .map(
+            (c) => `<div class="card claimed-mine"><div class="title">${esc(state.items[c.id].title)}</div>
+              <div class="row"><button class="small" data-action="unclaim" data-id="${c.id}">Unclaim</button></div></div>`,
+          )
           .join("")}`;
       })
-      .join("")}
-    ${total ? `<p class="total">Total so far: $${total.toFixed(2)}</p>` : ""}`;
+      .join("")}`;
 }
 
 // ---------- Actions ----------
@@ -505,13 +457,14 @@ $app.addEventListener("click", (e) => {
       break;
     case "claim": {
       const it = state.items[id];
+      // status/note/price/kind are fixed values the security rules expect.
       run(() =>
         setDoc(doc(db, "claims", id), {
           kind: "item",
           itemId: id,
           recipient: it.owner,
           claimedBy: state.me,
-          status: b.dataset.status,
+          status: "planning",
           title: it.title,
           note: "",
           price: "",
@@ -520,20 +473,10 @@ $app.addEventListener("click", (e) => {
       );
       break;
     }
-    case "unclaim": {
-      const c = state.claims[id];
-      const msg = c.kind === "idea" ? `Remove "${c.title}"?` : `Release "${c.title}" so someone else can get it?`;
-      if (confirm(msg)) run(() => deleteDoc(doc(db, "claims", id)));
+    case "unclaim":
+      run(() => deleteDoc(doc(db, "claims", id)));
       break;
-    }
   }
-});
-
-$app.addEventListener("change", (e) => {
-  const el = e.target;
-  const { action, id } = el.dataset;
-  if (!id || !["status", "price", "note"].includes(action)) return;
-  run(() => updateDoc(doc(db, "claims", id), { [action]: el.value.trim(), updatedAt: serverTimestamp() }));
 });
 
 $app.addEventListener("submit", async (e) => {
@@ -584,23 +527,4 @@ $app.addEventListener("submit", async (e) => {
     return;
   }
 
-  if (f.dataset.form === "add-idea") {
-    const recipient = f.dataset.recipient;
-    const input = document.getElementById(`idea-${recipient}`);
-    const title = input.value.trim();
-    if (!title) return;
-    input.value = "";
-    await run(() =>
-      addDoc(collection(db, "claims"), {
-        kind: "idea",
-        recipient,
-        claimedBy: state.me,
-        status: "planning",
-        title,
-        note: "",
-        price: "",
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  }
 });
