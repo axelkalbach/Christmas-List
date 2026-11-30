@@ -154,3 +154,6 @@ h2 .count { color: var(--muted); font-weight: normal; font-size: 0.9rem; }
   header h1 { font-size: 1.05rem; }
   .login { margin: 4vh 0.8rem; padding: 1.4rem; }
 }
+
+.note { font-size: 0.9rem; color: var(--text); font-style: italic; }
+.card .row input.note-input { flex: 1; min-width: 10rem; }
