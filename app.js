@@ -194,7 +194,7 @@ function render() {
 
   for (const [id, v] of Object.entries(saved)) {
     const el = document.getElementById(id);
-    if (el && el.type !== "password" && !el.dataset.fresh) el.value = v;
+    if (el && el.type !== "password" && (!el.dataset.fresh || id === focusId)) el.value = v;
   }
   if (focusId) {
     const el = document.getElementById(focusId);
@@ -317,6 +317,12 @@ function myListHtml() {
 // Claims on items that were later removed from a list are simply ignored.
 const liveClaims = () => Object.values(state.claims).filter((c) => state.items[c.id]);
 
+// Short note on a claim, e.g. "getting the blue one". Everyone but the recipient sees it.
+const noteText = (c) => (c.note ? ` <span class="note">“${esc(c.note)}”</span>` : "");
+const noteInput = (c) =>
+  `<input id="note-${c.id}" class="note-input" data-action="note" data-id="${c.id}" maxlength="140"
+     placeholder="Add a note for the others (optional)" value="${esc(c.note)}" data-fresh="1">`;
+
 function personHtml(pid) {
   const p = byId[pid];
   const items = itemsFor(pid);
@@ -337,8 +343,9 @@ function personHtml(pid) {
               ? `<button class="small green" data-action="claim" data-id="${it.id}">🙋 I'll get this</button>`
               : mine
                 ? `<span class="tag bought">✓ You're getting this</span>
+                   ${noteInput(c)}
                    <button class="small" data-action="unclaim" data-id="${it.id}">Unclaim</button>`
-                : `<span class="tag">Claimed by ${esc(byId[c.claimedBy]?.name)}</span>`
+                : `<span class="tag">Claimed by ${esc(byId[c.claimedBy]?.name)}</span>${noteText(c)}`
           }</div>
         </div>`;
       })
@@ -358,7 +365,7 @@ function shoppingHtml() {
         ${list
           .map(
             (c) => `<div class="card claimed-mine"><div class="title">${esc(state.items[c.id].title)}</div>
-              <div class="row"><button class="small" data-action="unclaim" data-id="${c.id}">Unclaim</button></div></div>`,
+              <div class="row">${noteInput(c)}<button class="small" data-action="unclaim" data-id="${c.id}">Unclaim</button></div></div>`,
           )
           .join("")}`;
       })
@@ -477,6 +484,18 @@ $app.addEventListener("click", (e) => {
       run(() => deleteDoc(doc(db, "claims", id)));
       break;
   }
+});
+
+// Save a claim note when you press Enter or leave the box.
+$app.addEventListener("change", (e) => {
+  const el = e.target;
+  if (el.dataset.action !== "note") return;
+  const note = el.value.trim().slice(0, 140);
+  if (note === (state.claims[el.dataset.id]?.note || "")) return;
+  run(() => updateDoc(doc(db, "claims", el.dataset.id), { note, updatedAt: serverTimestamp() }));
+});
+$app.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.dataset.action === "note") e.target.blur();
 });
 
 $app.addEventListener("submit", async (e) => {

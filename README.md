@@ -3,7 +3,7 @@
 A private wish list for Mark, Calla, Axel and Jade.
 
 - Everyone can see everyone's wish list and edit their own.
-- On someone else's list, tap **"I'll get this"** to claim an item, or **Unclaim** to let it go. Everyone else sees who claimed it, so nobody doubles up.
+- On someone else's list, tap **"I'll get this"** to claim an item, or **Unclaim** to let it go. You can add a short note (like "getting the blue one"). Everyone else sees who claimed it and the note, so nobody doubles up.
 - **You never see what anyone is getting you.** The database itself refuses to send it to you (see `firestore.rules`), so it can't be found by poking around in the browser either.
 - The **My shopping** tab lists everything you've claimed.
 - Each person signs in by picking their name and typing their own password.
